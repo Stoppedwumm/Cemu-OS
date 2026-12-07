@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "Cafe/HW/Latte/ISA/RegDefines.h"
 
 #include "Cafe/HW/Latte/Core/Latte.h"
@@ -1034,6 +1035,12 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
 
 	bool showDRC = swkbd_hasKeyboardInputHook() == false && (isDRCPrimary ^ altScreenRequested);
 
+	if ((renderTarget & RENDER_TARGET_DRC) && ConsoleGamePad::WantsFrame())
+	{
+		LatteTexture_UpdateDataToLatest(texView->baseTexture);
+		LatteTC_MarkTextureStillInUse(texView->baseTexture);
+		g_renderer->CaptureGamePadFrame(texView);
+	}
 	if ((renderTarget & RENDER_TARGET_DRC) && g_renderer->IsPadWindowActive())
 		LatteRenderTarget_copyToBackbuffer(texView, true);
 	if (((renderTarget & RENDER_TARGET_TV) && !showDRC) || ((renderTarget & RENDER_TARGET_DRC) && showDRC))

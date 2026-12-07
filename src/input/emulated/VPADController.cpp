@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "input/emulated/VPADController.h"
 #include "input/api/Controller.h"
 #ifdef HAS_SDL
@@ -48,10 +49,11 @@ enum ControllerVPADMapping2 : uint32
 
 void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 {
+	const auto remote = player_index() == 0 ? ConsoleGamePad::ReadInput() : std::nullopt;
 	controllers_update_states();
 	m_mic_active = false;
 	m_screen_active = false;
-	for (uint32 i = kButtonId_A; i < kButtonId_Max; ++i)
+	for (uint32 i = kButtonId_A; !remote && i < kButtonId_Max; ++i)
 	{
 		// axis will be aplied later
 		if (is_axis_mapping(i))
@@ -75,9 +77,33 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 		}
 	}
 
-	m_homebutton_down |= is_home_down();
+	if (remote)
+	{
+		// SDL uses Xbox labels on a positional layout. Preserve physical positions.
+		constexpr uint32 buttons[] = {
+			VPAD_B, VPAD_A, VPAD_Y, VPAD_X, VPAD_MINUS, VPAD_HOME, VPAD_PLUS,
+			VPAD_STICK_L, VPAD_STICK_R, VPAD_L, VPAD_R,
+			VPAD_UP, VPAD_DOWN, VPAD_LEFT, VPAD_RIGHT,
+		};
+		for (size_t i = 0; i < std::size(buttons); ++i)
+		{
+			if (remote->buttons & (1u << i))
+				status.hold |= buttons[i];
+		}
+		if (remote->triggers[0] >= 16384)
+			status.hold |= VPAD_ZL;
+		if (remote->triggers[1] >= 16384)
+			status.hold |= VPAD_ZR;
+	}
+	m_homebutton_down |= remote ? (remote->buttons & (1u << 5)) != 0 : is_home_down();
 
-	const auto axis = get_axis();
+	const auto normalizeStick = [](int16_t value) {
+		constexpr float deadzone = 0.12f;
+		const float axis = value < 0 ? value / 32768.0f : value / 32767.0f;
+		const float magnitude = std::max(0.0f, std::abs(axis) - deadzone) / (1.0f - deadzone);
+		return std::copysign(magnitude, axis);
+	};
+	const auto axis = remote ? glm::vec2{normalizeStick(remote->sticks[0]), -normalizeStick(remote->sticks[1])} : get_axis();
 	status.leftStick.x = axis.x;
 	status.leftStick.y = axis.y;
 
@@ -95,7 +121,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	else if (axis.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_UP) && axis.y >= kHoldAxisThreshold))
 		status.hold |= VPAD_STICK_L_UP;
 
-	const auto rotation = get_rotation();
+	const auto rotation = remote ? glm::vec2{normalizeStick(remote->sticks[2]), -normalizeStick(remote->sticks[3])} : get_rotation();
 	status.rightStick.x = rotation.x;
 	status.rightStick.y = rotation.y;
 
@@ -136,7 +162,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	m_last_holdvalue = currentHold;
 
 	// touch
-	update_touch(status);
+	update_touch(status, remote ? &*remote : nullptr);
 
 	// motion
 	status.dir.x = {1, 0, 0};
@@ -184,7 +210,7 @@ void VPADController::update()
 	}
 }
 
-void VPADController::update_touch(VPADStatus_t& status)
+void VPADController::update_touch(VPADStatus_t& status, const ConsoleGamePad::Input* remote)
 {
 	status.tpData.touch = kTpTouchOff;
 	status.tpData.validity = kTpInvalid;
@@ -195,7 +221,18 @@ void VPADController::update_touch(VPADStatus_t& status)
 
 	auto& instance = InputManager::instance();
 	bool pad_view;
-	if (has_position())
+	if (remote)
+	{
+		if (remote->touching)
+		{
+			status.tpData.touch = kTpTouchOn;
+			status.tpData.validity = kTpValid;
+			status.tpData.x = (uint16)(remote->x / 65535.0f * 3883.0f + 92.0f);
+			status.tpData.y = (uint16)(3841.0f - remote->y / 65535.0f * 3694.0f);
+			m_last_touch_position = glm::ivec2{status.tpData.x, status.tpData.y};
+		}
+	}
+	else if (has_position())
 	{
 		const auto mouse = get_position();
 

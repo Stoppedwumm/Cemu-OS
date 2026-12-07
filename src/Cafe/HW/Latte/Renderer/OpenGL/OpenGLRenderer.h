@@ -57,6 +57,8 @@ public:
 	void DrawEmptyFrame(bool mainWindow) override;
 	void ClearColorbuffer(bool padView) override;
 	void HandleScreenshotRequest(LatteTextureView* texView, bool padView) override;
+	void CaptureGamePadFrame(LatteTextureView* texView) override;
+	std::vector<uint8> ReadScanoutRGB(LatteTextureView* texView, bool padView, int& width, int& height);
 
 	void DrawBackbufferQuad(LatteTextureView* texView, RendererOutputShader* shader, bool useLinearTexFilter, sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground) override;
 

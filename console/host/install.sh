@@ -10,10 +10,5 @@ console=$(cd "$(dirname "$0")/.." && pwd)
 mapfile -t packages < "$console/host/packages.list"
 apt-get update
 apt-get install -y "${packages[@]}"
-groupadd -f cemu-pad
-usermod -aG cemu-pad "$1"
 "$console/host/stage.sh" / "$2"
-udevadm control --reload
-modprobe uinput
-udevadm trigger --subsystem-match=misc --sysname-match=uinput
 echo "Reboot and select Cemu-OS on the LightDM login screen."

@@ -1,21 +1,19 @@
 # Cemu-OS
 
-Cemu-OS boots an x86-64 PC into Cemu on the TV. A Raspberry Pi 3 runs a separate
-fullscreen client showing the Wii U GamePad view. The Waveshare GPIO screen
-acts as the display and touchscreen. Pair a regular Bluetooth gamepad to the
-Pi, or connect one over USB. The Pi sends its buttons, sticks, triggers and
-touch coordinates to the PC over an authenticated SSH connection on your LAN.
+Cemu-OS boots an x86-64 PC into Cemu on the TV. A Raspberry Pi 3 runs a separate fullscreen client showing the Wii U GamePad
+view. Cemu sends the emulated GamePad image directly from its Vulkan or OpenGL
+renderer and receives the Pi's touch, buttons, sticks and triggers directly.
+Console mode provides the emulated GamePad automatically and starts games
+fullscreen on the TV. A second monitor and HDMI dummy plug are unnecessary.
+
+Pair a Bluetooth gamepad to the Pi or connect one over USB. The Pi communicates
+with the PC over authenticated SSH on your LAN.
 
 ## What you need
 
 - An x86-64 PC with a Cemu-compatible graphics driver, connected to the TV.
-- An extended second X11 output on the PC for Cemu's GamePad window. An
-  HDMI/DisplayPort dummy plug with a 16:9 mode works when the GPU supports it.
-  A second real monitor also works. The GamePad window must stay visible on
-  that output for X11 capture. The Pi's LCD connects to the Pi, not to this output.
 - A Pi 3 with Raspberry Pi OS Desktop, its Waveshare display and touch driver,
   and a Linux SDL-compatible controller. Put the PC and Pi on the same LAN.
-  Ethernet on the PC and Wi-Fi on the Pi is a good starting configuration.
 - Your own dumped Wii U games and any system files your titles require.
 
 ## Install the TV PC
@@ -26,8 +24,8 @@ The **Cemu-OS live image** Actions workflow builds an amd64 Debian 13
 hybrid ISO. Download the ISO artifact from a successful run, extract the zip
 and write the ISO to a USB drive using an image writer. Boot the PC from it.
 It starts the Cemu session automatically as the live user `cemu`. The image
-contains the pinned upstream Cemu 2.6 x86-64 AppImage. The same setup works with
-a compatible build from this fork.
+contains the Cemu AppImage built from the same commit, with the direct GamePad
+transport enabled by its console session.
 
 The live image runs without writing changes to the PC's OS. Treat it as a
 trial until you configure [Debian Live persistence](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-run-time-behaviours.en.html#persistence)
@@ -38,18 +36,18 @@ on reboot. Use a persistent Debian install for regular use.
 To build locally on an amd64 Debian 13 build machine:
 
 ```sh
-sudo apt install live-build curl ca-certificates
-sudo ./console/image/build.sh "$PWD/cemu-os-amd64.iso"
+sudo apt install live-build ca-certificates
+sudo ./console/image/build.sh "$PWD/cemu-os-amd64.iso" /path/to/Cemu-OS.AppImage
 ```
 
 ### Persistent Debian 13 install
 
 Install Debian 13 with networking and graphics drivers for your PC, then run
-this from the repository with your normal TV-session username and
-[Cemu's Linux AppImage](https://github.com/cemu-project/Cemu/releases):
+this from the repository with your normal TV-session username and the
+`cemu-appimage-x64` artifact from the Cemu-OS Actions run:
 
 ```sh
-sudo ./console/host/install.sh "$USER" /path/to/Cemu.AppImage
+sudo ./console/host/install.sh "$USER" /path/to/Cemu-OS.AppImage
 ```
 
 Reboot and choose **Cemu-OS** at the LightDM login screen. If another display
@@ -58,37 +56,20 @@ instead. For a dedicated console, LightDM can be configured locally to
 autologin to this session. Keep the console account separate from any
 administrative account if you enable autologin.
 
-### Set up Cemu
+### Add games
 
-1. Set the TV as the primary X11 output and extend it onto the dummy or
-   second monitor. Open an Openbox terminal from the desktop context menu
-   and run `xrandr --query` to see the connector names. For example, with
-   the TV on `HDMI-1` and the dummy on `DP-1`:
+Copy your dumped games to `~/Games/WiiU` for the TV-session user. Open a game
+from the Cemu library on the TV. The Pi starts showing the GamePad when the
+game emits its first GamePad frame. The face buttons follow their positions,
+so an Xbox-style controller's right face button acts as Wii U **A**.
 
-   ```sh
-   xrandr --output HDMI-1 --auto --primary --output DP-1 --mode 1280x720 --right-of HDMI-1
-   ```
+To start a particular game at boot, create an executable
+`~/.config/cemu-os/launch`:
 
-   Use a mode listed for your dummy output. To apply this at every login,
-   put the command and a `#!/bin/sh` line in
-   `~/.config/cemu-os/display-setup` and make the file executable.
-2. Add your games directory in Cemu. Enable **Options → Separate GamePad
-   view**, then move that window onto the secondary output. Focus it and press
-   **F11** to fill that output. Cemu keeps the regular game view on the TV.
-   If a game stretches the GamePad image, use a 16:9 secondary mode.
-3. After the Pi connects, open **Options → Input settings** on the PC. Set
-   Controller 1 to **Wii U GamePad**, choose **SDLController**, and select
-   **Cemu-OS Remote GamePad**. Map the buttons and save the profile. The
-   virtual controller is available while the Pi is connected, even while
-   the Pi is waiting for video.
-4. Launch a game from Cemu and use its fullscreen control on the TV.
-   To boot straight into a particular title later, create an executable
-   `~/.config/cemu-os/launch`:
-
-   ```sh
-   #!/bin/sh
-   exec "$1" --game "/path/to/your/game.wua" --fullscreen
-   ```
+```sh
+#!/bin/sh
+exec "$1" --game "/path/to/your/game.wua" --fullscreen
+```
 
 ## Set up the Raspberry Pi 3
 
@@ -160,13 +141,13 @@ administrative account if you enable autologin.
 
 | Symptom | Check |
 | --- | --- |
-| Pi waits for video | Verify **Separate GamePad view** is open, fully visible on the secondary X11 output, and roughly 16:9. The host matches the English **GamePad View** title by default. Localized builds can pass `--window-title '…'` in the forced command. |
-| Virtual controller is missing | Reboot after installing, check `id` includes `cemu-pad`, and verify `ls -l /dev/uinput`. Start the Pi client before opening Cemu input settings. |
+| Pi waits for video | Start a game that uses the GamePad screen. Use the Cemu-OS session and the AppImage from its build. |
+| Pi keeps reconnecting | Check the PC is logged in to the Cemu-OS session, Cemu is running, and the Pi can reach the PC over SSH. |
 | Touch is offset or inverted | Correct the Pi's display rotation and touchscreen calibration first. The client maps only the active 16:9 picture to Cemu, including on 480×320 panels. |
 | Video stutters | Try Ethernet on the PC and check the Pi's Wi-Fi signal. The stream is H.264 at 640×360 and 30 fps. LCD SPI transfer speed and the Pi's decoding load also affect smoothness. |
 | SSH host key changes after reboot | A fresh live image generates a new host key. Verify its fingerprint on the host again or enable persistence. |
 
 This version carries video, single-touch input and standard controller inputs.
-Audio plays on the TV. The bridge currently has no GamePad audio, gyro,
+Audio plays on the TV. The stream is taken before desktop overlays are composited. The bridge currently has no GamePad audio, gyro,
 rumble, microphone, NFC or Bluetooth video transport. It supports one Pi per
 Cemu session.

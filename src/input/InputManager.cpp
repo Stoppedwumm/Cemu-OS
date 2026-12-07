@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "input/InputManager.h"
 
 #if BOOST_OS_WINDOWS
@@ -495,7 +496,13 @@ std::shared_ptr<VPADController> InputManager::get_vpad_controller(size_t index) 
 		return {};
 
 	std::shared_lock lock(m_mutex);
-	return std::dynamic_pointer_cast<VPADController>(m_vpad[index]);
+	auto controller = std::dynamic_pointer_cast<VPADController>(m_vpad[index]);
+	if (!controller && index == 0 && ConsoleGamePad::Enabled())
+	{
+		static auto consoleController = std::make_shared<VPADController>(0);
+		return consoleController;
+	}
+	return controller;
 }
 
 std::shared_ptr<WPADController> InputManager::get_wpad_controller(size_t index) const
