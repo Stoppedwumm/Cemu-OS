@@ -1,0 +1,2 @@
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="cemu-pad"
+KERNEL=="event[0-9]*", SUBSYSTEM=="input", ATTRS{name}=="Cemu-OS Remote GamePad", MODE="0660", GROUP="cemu-pad"

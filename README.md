@@ -1,3 +1,9 @@
+# Cemu-OS
+
+Boot Cemu on a Linux TV PC and use a Raspberry Pi with a GPIO touchscreen as
+the wireless Wii U GamePad. See the [Cemu-OS setup guide](console/README.md)
+for the live ISO, Debian installation and Raspberry Pi setup.
+
 # **Cemu - Wii U emulator**
 
 [![Build Process](https://github.com/cemu-project/Cemu/actions/workflows/build.yml/badge.svg)](https://github.com/cemu-project/Cemu/actions/workflows/build.yml)
