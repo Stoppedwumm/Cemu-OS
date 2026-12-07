@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Cemu-OS GamePad
+Comment=Launch the fullscreen GamePad client
+Exec=/opt/cemu-os/pi/session.sh
+Type=Application
