@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
@@ -1068,6 +1069,23 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	else
 		m_screenshot_state = ScreenshotState::None;
 
+	int width, height;
+	auto rgb = ReadScanoutRGB(texView, padView, width, height);
+	if (!rgb.empty())
+		SaveScreenshot(rgb, width, height, !padView);
+}
+
+void VulkanRenderer::CaptureGamePadFrame(LatteTextureView* texView)
+{
+	int width, height;
+	auto rgb = ReadScanoutRGB(texView, true, width, height);
+	if (!rgb.empty())
+		ConsoleGamePad::PublishFrame(rgb, width, height);
+}
+
+std::vector<uint8> VulkanRenderer::ReadScanoutRGB(LatteTextureView* texView, bool padView, int& width, int& height)
+{
+	draw_endRenderPass();
 	auto texViewVk = (LatteTextureViewVk*)texView;
 	auto baseImageTex = texViewVk->GetBaseImage();
 
@@ -1077,7 +1095,6 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	auto dumpImage = textureVk->m_image;
 	auto baseImage = dumpImage;
 
-	int width, height;
 	baseImageTex->GetEffectiveSize(width, height, 0);
 
 	VkImage image = nullptr;
@@ -1086,11 +1103,11 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	if (texViewVk->firstMip != 0)
 	{
 		cemuLog_log(LogType::Force, "Failed to capture screenshot: capturing non-zero mip is not supported");
-		return;
+		return {};
 	}
 
 	auto format = baseImageTex->GetFormat();
-	if (format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB && format != VK_FORMAT_R8G8B8_UNORM && format != VK_FORMAT_R8G8B8_SNORM)
+	if (format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB && format != VK_FORMAT_R8G8B8_UNORM && format != VK_FORMAT_R8G8B8_SRGB)
 	{
 		VkFormatProperties formatProps;
 		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, format, &formatProps);
@@ -1105,7 +1122,7 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		if (!supportsBlit)
 		{
 			cemuLog_log(LogType::Force, "Screenshot failed: Framebuffer is not in RGB8 format and blitting is unsupported");
-			return;
+			return {};
 		}
 
 		// convert texture using blitting
@@ -1123,7 +1140,7 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
 
 		if (vkCreateImage(m_logicalDevice, &imageInfo, nullptr, &image) != VK_SUCCESS)
-			return;
+			return {};
 
 		VkMemoryRequirements memRequirements;
 		vkGetImageMemoryRequirements(m_logicalDevice, image, &memRequirements);
@@ -1137,7 +1154,7 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		{
 			vkDestroyImage(m_logicalDevice, image, nullptr);
 			cemuLog_log(LogType::Force, "Screenshot request failed due to incompatible vulkan memory types.");
-			return;
+			return {};
 		}
 		allocInfo.memoryTypeIndex = memIndex;
 
@@ -1145,10 +1162,15 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		{
 			vkDestroyImage(m_logicalDevice, image, nullptr);
 			cemuLog_log(LogType::Force, "Screenshot request failed due to failed memory allocation.");
-			return;
+			return {};
 		}
 
-		vkBindImageMemory(m_logicalDevice, image, imageMemory, 0);
+		if (vkBindImageMemory(m_logicalDevice, image, imageMemory, 0) != VK_SUCCESS)
+		{
+			vkDestroyImage(m_logicalDevice, image, nullptr);
+			vkFreeMemory(m_logicalDevice, imageMemory, nullptr);
+			return {};
+		}
 
 		// prepare dst image for blitting
 		{
@@ -1208,7 +1230,7 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 			barrier_image<TRANSFER_READ, TRANSFER_WRITE | IMAGE_WRITE>(baseImageTex, range, baseImageTex->GetDefaultLayout());
 		}
 
-		format = VK_FORMAT_R8G8B8A8_UNORM;
+		format = blitFormat;
 		dumpImage = image;
 	}
 
@@ -1230,7 +1252,7 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	if (size == 0)
 	{
 		cemu_assert_debug(false);
-		return;
+		return {};
 	}
 
 	VkBufferImageCopy region{};
@@ -1250,8 +1272,22 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 
 	VkBuffer buffer = nullptr;
 	VkDeviceMemory bufferMemory = nullptr;
-	memoryManager->CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, buffer, bufferMemory);
-	vkMapMemory(m_logicalDevice, bufferMemory, 0, VK_WHOLE_SIZE, 0, &bufferPtr);
+	const bool bufferCreated = memoryManager->CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, buffer, bufferMemory);
+	if (!bufferCreated || vkMapMemory(m_logicalDevice, bufferMemory, 0, VK_WHOLE_SIZE, 0, &bufferPtr) != VK_SUCCESS)
+	{
+		if (image)
+		{
+			WaitCommandBufferFinished(GetCurrentCommandBufferId());
+			vkDestroyImage(m_logicalDevice, image, nullptr);
+			vkFreeMemory(m_logicalDevice, imageMemory, nullptr);
+		}
+		if (bufferCreated)
+		{
+			vkDestroyBuffer(m_logicalDevice, buffer, nullptr);
+			vkFreeMemory(m_logicalDevice, bufferMemory, nullptr);
+		}
+		return {};
+	}
 
 	// if no blit was necessary a barrier still needs to be inserted and slice may not be zero
 	if (dumpImage == baseImage)
@@ -1266,7 +1302,6 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		barrier_image<TRANSFER_READ, TRANSFER_WRITE | IMAGE_WRITE>(baseImageTex, region.imageSubresource, baseImageTex->GetDefaultLayout());
 	}
 
-	SubmitCommandBuffer();
 	WaitCommandBufferFinished(GetCurrentCommandBufferId());
 
 	bool formatValid = true;
@@ -1293,10 +1328,10 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		}
 		break;
 	case VK_FORMAT_R8G8B8_UNORM:
-		std::copy((uint8*)bufferPtr, (uint8*)bufferPtr + size, rgb_data.begin());
+		rgb_data.assign((uint8*)bufferPtr, (uint8*)bufferPtr + size);
 		break;
 	case VK_FORMAT_R8G8B8_SRGB:
-		std::transform((uint8*)bufferPtr, (uint8*)bufferPtr + size, rgb_data.begin(), SRGBComponentToRGB);
+		std::transform((uint8*)bufferPtr, (uint8*)bufferPtr + size, std::back_inserter(rgb_data), SRGBComponentToRGB);
 		break;
 	default:
 		formatValid = false;
@@ -1304,16 +1339,15 @@ void VulkanRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	}
 
 	vkUnmapMemory(m_logicalDevice, bufferMemory);
-	vkFreeMemory(m_logicalDevice, bufferMemory, nullptr);
 	vkDestroyBuffer(m_logicalDevice, buffer, nullptr);
+	vkFreeMemory(m_logicalDevice, bufferMemory, nullptr);
 
 	if (image)
 		vkDestroyImage(m_logicalDevice, image, nullptr);
 	if (imageMemory)
 		vkFreeMemory(m_logicalDevice, imageMemory, nullptr);
 
-	if (formatValid)
-		SaveScreenshot(rgb_data, width, height, !padView);
+	return formatValid ? std::move(rgb_data) : std::vector<uint8>{};
 }
 
 static const float kQueuePriority = 1.0f;

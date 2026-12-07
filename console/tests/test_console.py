@@ -1,19 +1,15 @@
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import wire
-from host import bridge
 from pi import client
-from Xlib import X, Xatom, display
-from Xlib.ext import xtest
-
 
 class InputTest(unittest.TestCase):
     def test_controller_neutral_with_touch(self):
@@ -29,48 +25,53 @@ class InputTest(unittest.TestCase):
         self.assertEqual(client.touch_position(rect, (480, 320)), (65535, 65535))
 
 
-@unittest.skipUnless(os.environ.get("CEMU_OS_X11_TEST"), "requires an isolated Xvfb session")
-class X11Test(unittest.TestCase):
-    def test_window_capture_decode_and_touch_target(self):
-        connection = display.Display()
-        self.addCleanup(connection.close)
-        root = connection.screen().root
-        window = root.create_window(100, 100, 640, 360, 0, X.CopyFromParent,
-                                    X.InputOutput, X.CopyFromParent, background_pixel=0xff0000)
-        window.set_wm_name("GamePad View")
-        window.map()
-        root.change_property(connection.intern_atom("_NET_CLIENT_LIST"), Xatom.WINDOW, 32, [window.id])
-        connection.sync()
-        frame = bridge.find_window(connection, re.compile("^GamePad View$"))
-        found, width, height, _, _ = frame
-        self.assertEqual((found.id, width, height), (window.id, 640, 360))
-        self.assertEqual(bridge.find_window(connection, re.compile("^GamePad View$")), frame)
-        xtest.fake_input(connection, X.MotionNotify, root=root, x=110, y=110)
-        self.assertTrue(bridge.pointer_over(root, window))
-        overlay = root.create_window(100, 100, 30, 30, 0, X.CopyFromParent,
-                                     X.InputOutput, X.CopyFromParent)
-        overlay.map()
-        connection.sync()
-        self.assertFalse(bridge.pointer_over(root, window))
-        overlay.destroy()
-        connection.sync()
-
-        # Use the same streaming and decoding commands as the PC and Pi.
-        encoder = bridge.Video(frame, output=subprocess.PIPE)
-        self.addCleanup(encoder.process.stdout.close)
-        self.addCleanup(encoder.close)
-        decoder = client.start_decoder(encoder.process.stdout)
-        self.addCleanup(decoder.stdout.close)
-        self.addCleanup(client.stop, decoder)
-        video = client.Video()
-        reader = threading.Thread(target=video.read, args=(decoder.stdout,), daemon=True)
-        reader.start()
-        deadline = time.monotonic() + 8
-        while video.frame is None and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertIsNotNone(video.frame)
-        red, green, blue = video.frame[:3]
-        self.assertGreater(red, 200)
-        self.assertLess(max(green, blue), 25)
-        client.stop(decoder)
-        reader.join(timeout=2)
+class NativeTransportTest(unittest.TestCase):
+    def test_fragmented_input_to_native_server_and_frame_to_pi(self):
+        console = Path(__file__).resolve().parents[1]
+        repo = console.parent
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            fixture = work / "native"
+            subprocess.run([
+                "g++", "-std=c++20", "-pthread", "-Wall", "-Wextra", "-Werror",
+                "-I", str(repo / "src"), str(console / "tests/native_gamepad.cpp"),
+                str(repo / "src/Common/ConsoleGamePad.cpp"), "-o", str(fixture),
+            ], check=True)
+            ipc = work / "gamepad.sock"
+            server = subprocess.Popen([fixture], env={**os.environ, "CEMU_OS_GAMEPAD_SOCKET": str(ipc)})
+            self.addCleanup(client.stop, server)
+            deadline = time.monotonic() + 3
+            while not ipc.exists() and server.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(ipc.exists())
+            transport = subprocess.Popen([
+                sys.executable, "-c",
+                "import socket, sys; from host.bridge import forward; "
+                "s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); forward(s)", str(ipc),
+            ], cwd=console, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            self.addCleanup(transport.stdin.close)
+            self.addCleanup(transport.stdout.close)
+            self.addCleanup(client.stop, transport)
+            decoder = client.start_decoder(transport.stdout)
+            self.addCleanup(decoder.stdout.close)
+            self.addCleanup(client.stop, decoder)
+            video = client.Video()
+            reader = threading.Thread(target=video.read, args=(decoder.stdout,), daemon=True)
+            reader.start()
+            packet = wire.STATE.pack(0x2101, -32768, 0, 0, 32767, 0, 21500, True, 4096, 65535)
+            transport.stdin.write(packet[:5])
+            transport.stdin.flush()
+            time.sleep(0.02)
+            transport.stdin.write(packet[5:])
+            transport.stdin.flush()
+            deadline = time.monotonic() + 6
+            while video.frame is None and time.monotonic() < deadline and transport.poll() is None:
+                transport.stdin.write(packet)
+                transport.stdin.flush()
+                time.sleep(0.03)
+            self.assertIsNotNone(video.frame)
+            red, green, blue = video.frame[:3]
+            self.assertGreater(red, 200)
+            self.assertLess(max(green, blue), 25)
+            client.stop(decoder)
+            reader.join(timeout=2)

@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "wxgui/CemuApp.h"
 #include "wxCemuConfig.h"
 #include "wxgui/MainWindow.h"
@@ -315,11 +316,30 @@ bool CemuApp::OnInit()
 					 _("Warning"), wxOK | wxCENTRE | wxICON_EXCLAMATION, nullptr);
 	}
 
+	if (ConsoleGamePad::Enabled())
+	{
+		if (!ConsoleGamePad::Start())
+		{
+			wxMessageBox(_("Could not start the Cemu-OS GamePad socket."), _("Cemu-OS"), wxOK | wxICON_ERROR);
+			return false;
+		}
+		config.pad_open = false;
+		config.fullscreen = true;
+		if (const auto* games = std::getenv("CEMU_OS_GAMES_DIR"); games && *games)
+		{
+			auto& paths = GetConfig().game_paths;
+			if (std::find(paths.begin(), paths.end(), games) == paths.end())
+				paths.emplace_back(games);
+		}
+	}
+
 	if (isFirstStart)
 	{
-		// show the getting started dialog
-		GettingStartedDialog dia(nullptr);
-		dia.ShowModal();
+		if (!ConsoleGamePad::Enabled())
+		{
+			GettingStartedDialog dia(nullptr);
+			dia.ShowModal();
+		}
 		// make sure config is created. Gfx pack UI and input UI may create it earlier already, but we still want to update it
 		GetConfigHandle().Save();
 		// create mlc, on failure the user can quit here. So do this after the Getting Started dialog

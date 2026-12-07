@@ -2,6 +2,8 @@ add_library(CemuCommon
   betype.h
   CafeStaticVar.cpp
   CafeStaticVar.h
+  ConsoleGamePad.cpp
+  ConsoleGamePad.h
   cpu_features.cpp
   cpu_features.h
   enumFlags.h

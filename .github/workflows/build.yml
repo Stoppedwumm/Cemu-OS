@@ -3,6 +3,9 @@ name: Build Cemu
 on:
   workflow_call:
     inputs:
+      console_only:
+        type: boolean
+        default: false
       next_version_major:
         required: false
         type: string
@@ -20,12 +23,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            arch: x64
-          - os: ubuntu-22.04-arm
-            arch: arm
+      matrix: ${{ fromJSON(inputs.console_only && '{"include":[{"os":"ubuntu-22.04","arch":"x64"}]}' || '{"include":[{"os":"ubuntu-22.04","arch":"x64"},{"os":"ubuntu-22.04-arm","arch":"arm"}]}') }}
             
     name: build-ubuntu-${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
@@ -91,12 +89,7 @@ jobs:
   build-appimage:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            arch: x64
-          - os: ubuntu-22.04-arm
-            arch: arm
+      matrix: ${{ fromJSON(inputs.console_only && '{"include":[{"os":"ubuntu-22.04","arch":"x64"}]}' || '{"include":[{"os":"ubuntu-22.04","arch":"x64"},{"os":"ubuntu-22.04-arm","arch":"arm"}]}') }}
             
     name: build-appimage-${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
@@ -128,6 +121,7 @@ jobs:
         path: artifacts
 
   build-windows:
+    if: ${{ !inputs.console_only }}
     runs-on: windows-2022
     steps:
     - name: "Checkout repo"
@@ -209,6 +203,7 @@ jobs:
         path: ./src/resource/cemu-${{ inputs.next_version_major }}.${{ inputs.next_version_minor }}-windows-x64-installer.exe
 
   build-macos:
+    if: ${{ !inputs.console_only }}
     runs-on: macos-15
     strategy:
       fail-fast: false

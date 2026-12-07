@@ -1,3 +1,4 @@
+#include "Common/ConsoleGamePad.h"
 #include "Cafe/HW/Latte/Renderer/OpenGL/OpenGLRenderer.h"
 #include "WindowSystem.h"
 
@@ -562,12 +563,32 @@ void OpenGLRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 	else
 		m_screenshot_state = ScreenshotState::None;
 
-	int screenshotWidth, screenshotHeight;
+	int width, height;
+	auto rgb = ReadScanoutRGB(texView, padView, width, height);
+	if (!rgb.empty())
+		SaveScreenshot(rgb, width, height, !padView);
+}
+
+void OpenGLRenderer::CaptureGamePadFrame(LatteTextureView* texView)
+{
+	int width, height;
+	auto rgb = ReadScanoutRGB(texView, true, width, height);
+	if (!rgb.empty())
+		ConsoleGamePad::PublishFrame(rgb, width, height);
+}
+
+std::vector<uint8> OpenGLRenderer::ReadScanoutRGB(LatteTextureView* texView, bool padView, int& screenshotWidth, int& screenshotHeight)
+{
 	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 	texture_bindAndActivate(texView, 0);
 	glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &screenshotWidth);
 	glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &screenshotHeight);
 
+	if (screenshotWidth <= 0 || screenshotHeight <= 0)
+	{
+		texture_bindAndActivate(nullptr, 0);
+		return {};
+	}
 	const sint32 pixelDataSize = screenshotWidth * screenshotHeight * 3;
 	std::vector<uint8> rgb_data(pixelDataSize);
 
@@ -603,7 +624,7 @@ void OpenGLRenderer::HandleScreenshotRequest(LatteTextureView* texView, bool pad
 		}
 	}
 
-	SaveScreenshot(rgb_data, screenshotWidth, screenshotHeight, !padView);
+	return rgb_data;
 }
 
 void OpenGLRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutputShader* shader, bool useLinearTexFilter, sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground)

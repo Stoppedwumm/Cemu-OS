@@ -97,7 +97,10 @@ bool LatteHandleOSScreen_DRC()
 	LatteTexture_ReloadData(osScreenDRCTex[bufferIndexDRC]->baseTexture);
 
 	// GamePad screen
-	LatteRenderTarget_copyToBackbuffer(osScreenDRCTex[bufferIndexDRC]->baseTexture->baseView, true);
+	auto* gamePadView = osScreenDRCTex[bufferIndexDRC]->baseTexture->baseView;
+	LatteRenderTarget_captureGamePad(gamePadView);
+	if (g_renderer->IsPadWindowActive())
+		LatteRenderTarget_copyToBackbuffer(gamePadView, true);
 
 	if (LatteGPUState.osScreen.screen[1].flipExecuteCount != LatteGPUState.osScreen.screen[1].flipRequestCount)
 		LatteGPUState.osScreen.screen[1].flipExecuteCount.store(LatteGPUState.osScreen.screen[1].flipRequestCount);

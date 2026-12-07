@@ -3,39 +3,51 @@ name: Cemu-OS live image
 on:
   workflow_dispatch:
   push:
-    branches: [main, cemu-os-console]
+    branches: [main, cemu-os-native]
     paths:
       - 'console/**'
+      - 'src/**'
+      - '.github/workflows/build.yml'
       - '.github/workflows/cemu-os.yml'
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  emulator:
+    uses: ./.github/workflows/build.yml
+    with:
+      console_only: true
+
   verify:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
-      - name: Test X11 capture, video decoding and touch mapping
+      - name: Test native GamePad transport, video decoding and touch mapping
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg python3-evdev python3-pygame python3-xlib xauth xvfb
-          CEMU_OS_X11_TEST=1 xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -m unittest discover -s console/tests -v
+          sudo apt-get install -y --no-install-recommends ffmpeg g++ python3-pygame
+          /usr/bin/python3 -m unittest discover -s console/tests -v
 
   build:
-    needs: verify
+    needs: [verify, emulator]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: cemu-appimage-x64
+          path: emulator
       - name: Build Debian live ISO
         run: |
           mkdir -p output
           docker run --rm --privileged \
             -v "$PWD:/source:ro" -v "$PWD/output:/output" debian:trixie \
             bash -ec 'apt-get update
-              apt-get install -y ca-certificates curl live-build
-              /source/console/image/build.sh /output/cemu-os-amd64.iso'
+              apt-get install -y ca-certificates live-build
+              /source/console/image/build.sh /output/cemu-os-amd64.iso /source/emulator/*.AppImage'
           sha256sum output/cemu-os-amd64.iso > output/cemu-os-amd64.iso.sha256
       - uses: actions/upload-artifact@v6
         with:

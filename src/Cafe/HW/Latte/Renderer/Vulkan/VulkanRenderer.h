@@ -205,6 +205,8 @@ public:
 	bool IsPadWindowActive() override;
 
 	void HandleScreenshotRequest(LatteTextureView* texView, bool padView) override;
+	void CaptureGamePadFrame(LatteTextureView* texView) override;
+	std::vector<uint8> ReadScanoutRGB(LatteTextureView* texView, bool padView, int& width, int& height);
 
 	void QueryMemoryInfo();
 	void QueryAvailableFormats();
