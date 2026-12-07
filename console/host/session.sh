@@ -15,7 +15,7 @@ flock -n 9 || exit 1
 rm -f "$CEMU_OS_GAMEPAD_SOCKET"
 # Optional user-owned setup hook for display and HDMI audio routing.
 if [[ -x "$config/display-setup" ]]; then
-    "$config/display-setup"
+    "$config/display-setup" || echo "Cemu-OS: optional display setup failed" >&2
 fi
 xset s off
 xset -dpms || true

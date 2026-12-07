@@ -891,6 +891,15 @@ void LatteRenderTarget_getScreenImageArea(sint32* x, sint32* y, sint32* width, s
 		*fullHeight = h;
 }
 
+void LatteRenderTarget_captureGamePad(LatteTextureView* textureView)
+{
+	if (!ConsoleGamePad::WantsFrame())
+		return;
+	LatteTexture_UpdateDataToLatest(textureView->baseTexture);
+	LatteTC_MarkTextureStillInUse(textureView->baseTexture);
+	g_renderer->CaptureGamePadFrame(textureView);
+}
+
 void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPadView)
 {
 	// make sure texture is updated to latest data in cache
@@ -1035,12 +1044,8 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
 
 	bool showDRC = swkbd_hasKeyboardInputHook() == false && (isDRCPrimary ^ altScreenRequested);
 
-	if ((renderTarget & RENDER_TARGET_DRC) && ConsoleGamePad::WantsFrame())
-	{
-		LatteTexture_UpdateDataToLatest(texView->baseTexture);
-		LatteTC_MarkTextureStillInUse(texView->baseTexture);
-		g_renderer->CaptureGamePadFrame(texView);
-	}
+	if (renderTarget & RENDER_TARGET_DRC)
+		LatteRenderTarget_captureGamePad(texView);
 	if ((renderTarget & RENDER_TARGET_DRC) && g_renderer->IsPadWindowActive())
 		LatteRenderTarget_copyToBackbuffer(texView, true);
 	if (((renderTarget & RENDER_TARGET_TV) && !showDRC) || ((renderTarget & RENDER_TARGET_DRC) && showDRC))
