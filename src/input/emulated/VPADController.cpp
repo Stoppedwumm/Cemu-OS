@@ -47,9 +47,9 @@ enum ControllerVPADMapping2 : uint32
 	VPAD_REPEAT = 0x80000000,
 };
 
-void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
+void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat, bool primaryChannel)
 {
-	const auto remote = player_index() == 0 ? ConsoleGamePad::ReadInput() : std::nullopt;
+	const auto remote = primaryChannel ? ConsoleGamePad::ReadInput() : std::nullopt;
 	controllers_update_states();
 	m_mic_active = false;
 	m_screen_active = false;

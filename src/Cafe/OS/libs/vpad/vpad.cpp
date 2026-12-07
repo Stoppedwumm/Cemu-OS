@@ -283,7 +283,7 @@ namespace vpad
 					vpad::g_vpad.controller_data[channel].drcLastCallTime = currentTime;
 				}
 			}
-			controller->VPADRead(*status, vpad::g_vpad.controller_data[channel].btn_repeat);
+			controller->VPADRead(*status, vpad::g_vpad.controller_data[channel].btn_repeat, channel == 0);
 			if (error)
 				*error = VPAD_READ_ERR_NONE;
 			return 1;

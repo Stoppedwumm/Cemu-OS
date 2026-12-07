@@ -56,7 +56,7 @@ public:
 
 	Type type() const override { return VPAD; }
 
-	void VPADRead(VPADStatus_t& status, const BtnRepeat& repeat);
+	void VPADRead(VPADStatus_t& status, const BtnRepeat& repeat, bool primaryChannel);
 
 	void update() override;
 
